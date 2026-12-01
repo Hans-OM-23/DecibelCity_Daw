@@ -1,6 +1,6 @@
 # Database
 
-Todo lo relativo a la base de datos PostgreSQL 18 de DecibelCity (esquema versión 5: once tablas de dominio y `decibelcity_schema`).
+Todo lo relativo a la base de datos PostgreSQL 18 de DecibelCity (esquema versión 6: catorce tablas de dominio en 3FN, funciones `fn_*` y `decibelcity_schema`).
 
 | Base | Uso |
 | --- | --- |
@@ -21,7 +21,7 @@ Todo lo relativo a la base de datos PostgreSQL 18 de DecibelCity (esquema versi�
 
 ## SQL que ejecuta la API
 
-- `backend/Repositories/Sql/` (`schema.sql`, `upgrade_v4.sql`, `upgrade_v5.sql`), embebido en el ensamblado. Con `DECIBELCITY_DATABASE_INITIALIZE=true` (valor predeterminado) la API crea o verifica el esquema v5 al arrancar dentro de una transacción con cerradura consultiva, actualiza v3/v4 conservando datos y siembra los catálogos INEI con `ON CONFLICT DO NOTHING`.
+- `backend/Repositories/Sql/` (`schema.sql`, `upgrade_v4.sql`, `upgrade_v5.sql`, `upgrade_v6.sql`), embebido en el ensamblado. Con `DECIBELCITY_DATABASE_INITIALIZE=true` (valor predeterminado) la API crea o verifica el esquema v6 al arrancar dentro de una transacción con cerradura consultiva, actualiza v3/v4/v5 conservando datos y siembra los catálogos INEI con `ON CONFLICT DO NOTHING`.
 - El asistente Python del clúster portátil (`scripts/postgres_local.py`) y la importación v2 (`data_import.py`) se retiraron con el backend Python; quedan en el respaldo `Database/local/backups/backend-python-2026-11-20.zip`. Para respaldos usar `pg_dump`/`pg_restore` o pgAdmin.
 
 ## PostgreSQL en Docker
