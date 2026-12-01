@@ -22,4 +22,5 @@ app.UseDecibelCity();
 app.MapPublicEndpoints();
 app.MapAuthEndpoints();
 app.MapReportEndpoints();
+app.MapHeartEndpoints();
 app.Run();

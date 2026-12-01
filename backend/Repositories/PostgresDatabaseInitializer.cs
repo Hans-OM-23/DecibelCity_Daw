@@ -8,20 +8,28 @@ namespace DecibelCity.Api.Repositories;
 
 /// <summary>
 /// Inicialización transaccional equivalente a <c>repositories/migrations.py</c> del backend Python retirado:
-/// crea el esquema v5 en un esquema vacío, actualiza v3/v4 en el sitio y siembra los catálogos
+/// crea el esquema v5 en un esquema vacío y lo lleva a v6 (métricas HEART y funciones), actualiza v3/v4/v5 en el sitio
+/// y siembra los catálogos
 /// con <c>ON CONFLICT DO NOTHING</c> (no sobrescribe IDs, nombres personalizados ni <c>activo</c>).
 /// </summary>
 /// <param name="dataSource">Origen de conexiones del esquema configurado.</param>
 public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : IDatabaseInitializer
 {
     /// <summary>Versión del esquema que entiende este backend.</summary>
-    public const int SchemaVersion = 5;
+    public const int SchemaVersion = 6;
 
-    /// <summary>Las once tablas de dominio de la versión 5.</summary>
+    /// <summary>Las catorce tablas de dominio de la versión 6 (las once de v5, las dos de métricas HEART y lugares).</summary>
     public static IReadOnlySet<string> DomainTables { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "departamentos", "provincias", "distritos", "zonificaciones", "categorias_fuente_ruido", "roles_usuario",
         "tipos_fuente_ruido", "estados_reporte", "reportes_ciudadanos", "puntos_criticos", "usuarios",
+        "encuestas_satisfaccion", "eventos_uso", "lugares",
+    };
+
+    /// <summary>Tablas que añade la versión 6.</summary>
+    public static IReadOnlySet<string> V6Tables { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "encuestas_satisfaccion", "eventos_uso", "lugares",
     };
 
     private const string VersionTable = "decibelcity_schema";
@@ -30,6 +38,7 @@ public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : I
     {
         [3] = "upgrade_v4.sql",
         [4] = "upgrade_v5.sql",
+        [5] = "upgrade_v6.sql",
     };
 
     /// <inheritdoc />
@@ -53,14 +62,16 @@ public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : I
             "SELECT pg_advisory_xact_lock(hashtext(current_database()), hashtext(current_schema()))", ct).ConfigureAwait(false);
 
         var tables = await CurrentTablesAsync(connection, transaction, ct).ConfigureAwait(false);
-        var v5Tables = new HashSet<string>(DomainTables, StringComparer.Ordinal) { VersionTable };
-        var legacyTables = new HashSet<string>(DomainTables.Where(t => t != "usuarios"), StringComparer.Ordinal) { VersionTable };
+        var v6Tables = new HashSet<string>(DomainTables, StringComparer.Ordinal) { VersionTable };
+        var v5Tables = new HashSet<string>(v6Tables.Except(V6Tables), StringComparer.Ordinal);
+        var v4Tables = new HashSet<string>(v5Tables.Where(t => t != "usuarios"), StringComparer.Ordinal);
 
         if (tables.Count == 0)
         {
+            // Una base vacía se crea en v5 y se actualiza a v6 con el mismo script que una base existente.
             await ExecuteAsync(connection, transaction, ReadSql("schema.sql"), ct).ConfigureAwait(false);
         }
-        else if (!tables.SetEquals(v5Tables) && !tables.SetEquals(legacyTables))
+        else if (!tables.SetEquals(v6Tables) && !tables.SetEquals(v5Tables) && !tables.SetEquals(v4Tables))
         {
             throw new DatabaseMigrationException("El esquema contiene tablas no reconocidas; no se modificará.");
         }
@@ -80,7 +91,7 @@ public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : I
             if (versions is [SchemaVersion])
             {
                 // Una base marcada como actual sin las tablas de la versión no es coherente.
-                if (!(await CurrentTablesAsync(connection, transaction, ct).ConfigureAwait(false)).SetEquals(v5Tables))
+                if (!(await CurrentTablesAsync(connection, transaction, ct).ConfigureAwait(false)).SetEquals(v6Tables))
                 {
                     throw new DatabaseMigrationException("La estructura no coincide con la versión registrada; no se modificará.");
                 }
@@ -235,38 +246,6 @@ public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : I
             command.Parameters.Add(new NpgsqlParameter("latitud", NpgsqlDbType.Double) { Value = (object?)point.Latitude ?? DBNull.Value });
             command.Parameters.Add(new NpgsqlParameter("longitud", NpgsqlDbType.Double) { Value = (object?)point.Longitude ?? DBNull.Value });
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
-        // Sincronizar reportes ciudadanos existentes que aún no figuren en puntos críticos.
-        await using (var syncCommand = new NpgsqlCommand("""
-            INSERT INTO puntos_criticos
-                (id_punto, id_tipo_fuente, nombre, area, id_distrito, distrito_heredado, sector, nivel_db,
-                 etiqueta_fuente, descripcion, franja_horaria, x, y, limite_referencia, ilustrativo, latitud, longitud)
-            SELECT
-                r.id_reporte,
-                r.id_tipo_fuente,
-                COALESCE(r.ubicacion_heredada, 'Reporte ciudadano'),
-                'Huancayo',
-                (SELECT id_distrito FROM distritos WHERE ubigeo = '120101' LIMIT 1),
-                NULL,
-                'Reporte ciudadano',
-                COALESCE(r.nivel_estimado_db, 70.0),
-                f.nombre_fuente,
-                r.descripcion,
-                'Reporte registrado',
-                50.0,
-                50.0,
-                70.0,
-                FALSE,
-                NULL,
-                NULL
-            FROM reportes_ciudadanos r
-            JOIN tipos_fuente_ruido f USING (id_tipo_fuente)
-            WHERE NOT EXISTS (SELECT 1 FROM puntos_criticos p WHERE p.id_punto = r.id_reporte)
-            ON CONFLICT (id_punto) DO NOTHING;
-            """, connection, transaction))
-        {
-            await syncCommand.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }
 

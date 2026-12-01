@@ -19,6 +19,12 @@ public static class RateLimitPolicies
     /// <summary>Reportes.</summary>
     public const string Reports = "reports";
 
+    /// <summary>Encuestas de satisfacción.</summary>
+    public const string Feedback = "feedback";
+
+    /// <summary>Registro de visitas.</summary>
+    public const string Visits = "visits";
+
     /// <summary>Registra el limitador nativo de ASP.NET Core con ventanas fijas de un minuto por IP.</summary>
     /// <param name="services">Servicios.</param>
     /// <returns>Los mismos servicios.</returns>
@@ -30,6 +36,8 @@ public static class RateLimitPolicies
             limiter.AddPolicy(Login, http => Partition(http, RateLimitPolicies.Login, o => o.LoginPerMinute));
             limiter.AddPolicy(Register, http => Partition(http, RateLimitPolicies.Register, o => o.RegisterPerMinute));
             limiter.AddPolicy(Reports, http => Partition(http, RateLimitPolicies.Reports, o => o.ReportsPerMinute));
+            limiter.AddPolicy(Feedback, http => Partition(http, RateLimitPolicies.Feedback, o => o.FeedbackPerMinute));
+            limiter.AddPolicy(Visits, http => Partition(http, RateLimitPolicies.Visits, o => o.VisitsPerMinute));
             limiter.OnRejected = static async (context, cancellationToken) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))

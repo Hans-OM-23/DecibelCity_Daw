@@ -93,3 +93,31 @@ public interface IUserRepository
     /// <returns>Perfil con estado o <c>null</c> si la cuenta no existe.</returns>
     Task<ProfileWithStatus?> GetProfileAsync(int idUsuario, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Persistencia de las métricas HEART (funciones de PostgreSQL del esquema v6).</summary>
+public interface IHeartRepository
+{
+    /// <summary>Registra un evento de uso del servidor.</summary>
+    /// <param name="tipo">Tipo (<see cref="UsageEvents"/>).</param>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>Tarea asíncrona.</returns>
+    Task RecordEventAsync(string tipo, CancellationToken cancellationToken = default);
+
+    /// <summary>Registra un acceso correcto de la cuenta (Retention).</summary>
+    /// <param name="idUsuario">Cuenta.</param>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>Tarea asíncrona.</returns>
+    Task RecordAccessAsync(int idUsuario, CancellationToken cancellationToken = default);
+
+    /// <summary>Guarda una encuesta anónima.</summary>
+    /// <param name="survey">Encuesta validada.</param>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>Tarea asíncrona.</returns>
+    Task SaveSurveyAsync(SatisfactionSurvey survey, CancellationToken cancellationToken = default);
+
+    /// <summary>Calcula las métricas agregadas de los últimos días.</summary>
+    /// <param name="dias">Días (de 7 a 365).</param>
+    /// <param name="cancellationToken">Cancelación.</param>
+    /// <returns>Métricas.</returns>
+    Task<HeartMetrics> GetMetricsAsync(int dias, CancellationToken cancellationToken = default);
+}

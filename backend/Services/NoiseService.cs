@@ -1,3 +1,5 @@
+using DecibelCity.Api.Errors;
+using DecibelCity.Api.Models.Domain;
 using DecibelCity.Api.Models.Dtos;
 using DecibelCity.Api.Repositories;
 using DecibelCity.Api.Services.Integrations;
@@ -44,6 +46,7 @@ public interface INoiseService
 /// <param name="reverseGeocoder">Geocodificación inversa Nominatim.</param>
 /// <param name="placeSearcher">Búsqueda Photon.</param>
 /// <param name="notifier">Notificación de Telegram.</param>
+/// <param name="heart">Eventos de uso (Task success).</param>
 /// <param name="time">Reloj.</param>
 public sealed class NoiseService(
     INoiseRepository repository,
@@ -51,6 +54,7 @@ public sealed class NoiseService(
     IReverseGeocoder reverseGeocoder,
     IPlaceSearcher placeSearcher,
     ITelegramNotifier notifier,
+    IHeartService heart,
     TimeProvider time) : INoiseService
 {
     /// <inheritdoc />
@@ -73,7 +77,19 @@ public sealed class NoiseService(
     public async Task<NoiseReport> CreateReportAsync(NoiseReportCreate payload, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(payload);
-        var place = await placeVerifier.VerifyAsync(payload.PlaceId, cancellationToken).ConfigureAwait(false);
+        // Task success (HEART): el envío ya pasó el origen, la sesión y la validación del cuerpo.
+        await heart.TrackEventAsync(UsageEvents.ReportAttempted).ConfigureAwait(false);
+        VerifiedPlace place;
+        try
+        {
+            place = await placeVerifier.VerifyAsync(payload.PlaceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ApiException)
+        {
+            await heart.TrackEventAsync(UsageEvents.ReportFailed).ConfigureAwait(false);
+            throw;
+        }
+
         var now = time.GetUtcNow();
         // Precisión de microsegundos, como TIMESTAMPTZ: la respuesta coincide con lo almacenado.
         var createdAt = new DateTimeOffset(now.UtcTicks - (now.UtcTicks % 10), TimeSpan.Zero);
@@ -89,6 +105,7 @@ public sealed class NoiseService(
             CreatedAt: createdAt,
             Status: "received");
         await repository.SaveReportAsync(report, cancellationToken).ConfigureAwait(false);
+        await heart.TrackEventAsync(UsageEvents.ReportSent).ConfigureAwait(false);
 
         // Ya guardado: la notificación no depende de que el cliente siga conectado y nunca lanza.
         await notifier.NotifyReportAsync(report, CancellationToken.None).ConfigureAwait(false);

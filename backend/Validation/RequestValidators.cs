@@ -91,6 +91,28 @@ public static partial class RequestValidators
         };
     }
 
+    /// <summary>Valida la encuesta de satisfacción (sin extras ni datos de la cuenta).</summary>
+    /// <param name="root">Cuerpo JSON.</param>
+    /// <returns>Encuesta válida.</returns>
+    public static SatisfactionSurvey Survey(JsonElement root)
+    {
+        var body = new JsonObjectValidator(root);
+        var recomendacion = body.StrictIntInRange("recomendacion", 0, 10);
+        var puntuacion = body.StrictIntInRange("puntuacion", 1, 5);
+        var facilidad = body.StrictIntInRange("facilidad", 1, 5);
+        var volveria = body.OptionalBool("volveria");
+        var comentario = body.Text("comentario", 0, 300, required: false);
+        body.ThrowIfInvalid();
+        return new SatisfactionSurvey
+        {
+            Recomendacion = recomendacion!.Value,
+            Puntuacion = puntuacion!.Value,
+            Facilidad = facilidad!.Value,
+            Volveria = volveria,
+            Comentario = string.IsNullOrEmpty(comentario) ? null : comentario,
+        };
+    }
+
     [GeneratedRegex(@"\A[0-9+() -]{6,20}\z", RegexOptions.CultureInvariant)]
     private static partial Regex PhonePattern();
 

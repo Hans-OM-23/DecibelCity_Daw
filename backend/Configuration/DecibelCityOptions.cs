@@ -114,6 +114,8 @@ public sealed record DecibelCityOptions
                 LoginPerMinute = (int)Number(configuration, "DECIBELCITY_RATE_LIMIT_LOGIN_PER_MINUTE", 5, 1, 10_000),
                 RegisterPerMinute = (int)Number(configuration, "DECIBELCITY_RATE_LIMIT_REGISTER_PER_MINUTE", 3, 1, 10_000),
                 ReportsPerMinute = (int)Number(configuration, "DECIBELCITY_RATE_LIMIT_REPORTS_PER_MINUTE", 10, 1, 10_000),
+                FeedbackPerMinute = (int)Number(configuration, "DECIBELCITY_RATE_LIMIT_FEEDBACK_PER_MINUTE", 5, 1, 10_000),
+                VisitsPerMinute = (int)Number(configuration, "DECIBELCITY_RATE_LIMIT_VISITS_PER_MINUTE", 20, 1, 10_000),
             },
         };
         options.Validate();
@@ -259,4 +261,10 @@ public sealed record RateLimitOptions
 
     /// <summary>Reportes por minuto e IP.</summary>
     public int ReportsPerMinute { get; init; } = 10;
+
+    /// <summary>Encuestas de satisfacción por minuto e IP.</summary>
+    public int FeedbackPerMinute { get; init; } = 5;
+
+    /// <summary>Visitas registradas por minuto e IP.</summary>
+    public int VisitsPerMinute { get; init; } = 20;
 }
