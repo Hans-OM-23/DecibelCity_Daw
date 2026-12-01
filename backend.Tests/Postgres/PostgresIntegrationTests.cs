@@ -7,14 +7,14 @@ using DecibelCity.Api.Tests.Infrastructure;
 namespace DecibelCity.Api.Tests.Postgres;
 
 /// <summary>
-/// Esquema v5 real, catálogos INEI, cuentas, sesiones y reportes sobre PostgreSQL.
+/// Esquema v6 real (funciones y métricas HEART), catálogos INEI, cuentas, sesiones y reportes sobre PostgreSQL.
 /// Requiere <c>DECIBELCITY_TEST_DATABASE_URL</c> (base exclusiva terminada en <c>_test</c>).
 /// </summary>
 [Trait("Category", "PostgreSQL")]
 public sealed class PostgresIntegrationTests
 {
     [Fact]
-    public async Task Initialize_CreatesSchemaV5WithElevenTablesAndJuninCatalog()
+    public async Task Initialize_CreatesSchemaV6WithFourteenTablesAndJuninCatalog()
     {
         await using var db = await PostgresSchemaScope.CreateOrSkipAsync();
         using var factory = db.CreateFactory();
@@ -26,7 +26,18 @@ public sealed class PostgresIntegrationTests
             WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
             """)).Select(r => (string)r[0]!).ToHashSet();
         Assert.Equal(new HashSet<string>(PostgresDatabaseInitializer.DomainTables) { "decibelcity_schema" }, tables);
-        Assert.Equal(5, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(6, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(14, PostgresDatabaseInitializer.DomainTables.Count);
+        var functions = (await db.RowsAsync("""
+            SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = current_schema() AND p.proname LIKE 'fn\_%'
+            """)).Select(r => (string)r[0]!).ToHashSet();
+        Assert.Equal(new HashSet<string>
+        {
+            "fn_listar_puntos_criticos", "fn_listar_fuentes", "fn_listar_departamentos", "fn_listar_provincias", "fn_listar_distritos",
+            "fn_registrar_reporte", "fn_registrar_usuario", "fn_registrar_acceso", "fn_registrar_evento", "fn_registrar_encuesta",
+            "fn_metricas_heart",
+        }, functions);
 
         var catalog = await (await client.GetAsync("/api/territories", TestContext.Current.CancellationToken)).JsonAsync();
         Assert.Equal("""[{"id_departamento":1,"ubigeo":"12","nombre_departamento":"Junín"}]""", catalog.GetProperty("departamentos").GetRawText());
@@ -88,17 +99,162 @@ public sealed class PostgresIntegrationTests
             first.CreateBrowserClient().Dispose();
         }
 
-        // Estructura v4: idéntica a v5 sin la tabla usuarios.
-        await db.ExecuteAsync("DROP TABLE usuarios; UPDATE decibelcity_schema SET version = 4");
+        // Estructura v4: idéntica a v5 sin la tabla usuarios (y sin lo añadido en v6).
+        await db.ExecuteAsync("DROP TABLE encuestas_satisfaccion, eventos_uso, usuarios, lugares CASCADE; DROP INDEX reportes_ciudadanos_lugar_idx; UPDATE decibelcity_schema SET version = 4");
 
         using (var upgraded = db.CreateFactory())
         {
             upgraded.CreateBrowserClient().Dispose();
         }
 
-        Assert.Equal(5, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(6, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
         Assert.Equal(0L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM usuarios"));
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM eventos_uso"));
         Assert.Equal(3L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM puntos_criticos"));
+    }
+
+    [Fact]
+    public async Task Initialize_UpgradesV5ToV6WithoutLosingData()
+    {
+        await using var db = await PostgresSchemaScope.CreateOrSkipAsync();
+        using (var first = db.CreateFactory())
+        using (var client = first.CreateBrowserClient())
+        {
+            await client.RegisterAsync();
+            Assert.Equal(HttpStatusCode.Created, (await client.PostJsonAsync("/api/reports", TestData.Report())).StatusCode);
+        }
+
+        // Estructura v5: sin tablas HEART, sin columnas de acceso y sin funciones.
+        var functions = (await db.RowsAsync("""
+            SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = current_schema() AND p.proname LIKE 'fn\_%'
+            """)).Select(r => (string)r[0]!);
+        var drops = string.Concat(functions.Select(f => $"DROP FUNCTION {f}; "));
+        await db.ExecuteAsync(drops + """
+            DROP TABLE encuestas_satisfaccion, eventos_uso, lugares CASCADE;
+            DROP INDEX reportes_ciudadanos_lugar_idx;
+            ALTER TABLE usuarios DROP COLUMN ultimo_acceso, DROP COLUMN total_accesos;
+            INSERT INTO puntos_criticos
+                (id_punto, id_tipo_fuente, nombre, area, id_distrito, sector, nivel_db, etiqueta_fuente, descripcion,
+                 franja_horaria, x, y, limite_referencia, ilustrativo, latitud, longitud)
+            SELECT r.id_reporte, r.id_tipo_fuente, 'Plaza de la Constitución, Huancayo', 'Huancayo',
+                   (SELECT id_distrito FROM distritos WHERE ubigeo = '120101'), 'Reporte ciudadano', 74, 'copia', r.descripcion,
+                   'Reportado', 50, 50, 70, FALSE, -12.068, -75.21
+            FROM reportes_ciudadanos r;
+            UPDATE decibelcity_schema SET version = 5
+            """);
+
+        using (var upgraded = db.CreateFactory())
+        using (var client = upgraded.CreateBrowserClient())
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/hotspots", TestContext.Current.CancellationToken)).StatusCode);
+        }
+
+        Assert.Equal(6, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(1L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM usuarios"));
+        Assert.Equal(0, await db.ScalarAsync<int>("SELECT total_accesos FROM usuarios"));
+        Assert.Equal(1L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM reportes_ciudadanos"));
+        // 3FN: la copia del reporte sale de puntos_criticos y la ubicación pasa a lugares.
+        Assert.Equal(3L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM puntos_criticos"));
+        var place = (await db.RowsAsync("SELECT direccion, latitud, longitud FROM lugares")).Single();
+        Assert.Equal("Plaza de la Constitución, Huancayo", place[0]);
+        Assert.Equal(-12.068, place[1]);
+        Assert.Equal(-75.21, place[2]);
+        Assert.Equal(4L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM fn_listar_puntos_criticos()"));
+    }
+
+    [Fact]
+    public async Task HeartMetrics_AreComputedByDatabaseFunction()
+    {
+        await using var db = await PostgresSchemaScope.CreateOrSkipAsync();
+        using var factory = db.CreateFactory();
+        using var client = factory.CreateBrowserClient();
+
+        await client.RegisterAsync();
+        Assert.Equal(1, await db.ScalarAsync<int>("SELECT total_accesos FROM usuarios"));
+        Assert.Equal(HttpStatusCode.OK, (await client.PostJsonAsync("/api/auth/login", TestData.Credentials())).StatusCode);
+        Assert.Equal(2, await db.ScalarAsync<int>("SELECT total_accesos FROM usuarios"));
+        Assert.Equal(HttpStatusCode.Created, (await client.PostJsonAsync("/api/reports", TestData.Report())).StatusCode);
+        factory.Nominatim.RespondStatus(HttpStatusCode.ServiceUnavailable);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostJsonAsync("/api/reports", TestData.Report())).StatusCode);
+        var promoter = new System.Text.Json.Nodes.JsonObject { ["recomendacion"] = 10, ["puntuacion"] = 4, ["facilidad"] = 5, ["volveria"] = true };
+        var detractor = new System.Text.Json.Nodes.JsonObject { ["recomendacion"] = 5, ["puntuacion"] = 2, ["facilidad"] = 3 };
+        var passive = new System.Text.Json.Nodes.JsonObject { ["recomendacion"] = 8, ["puntuacion"] = 5, ["facilidad"] = 4 };
+        foreach (var survey in new[] { promoter, detractor, passive })
+        {
+            Assert.Equal(HttpStatusCode.Created, (await client.PostJsonAsync("/api/feedback", survey)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostJsonAsync("/api/visits", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostJsonAsync("/api/visits", null)).StatusCode);
+        // Una cuenta anterior al periodo y sin acceso reciente: cuenta como usuario inicial perdido.
+        await db.ExecuteAsync("""
+            INSERT INTO usuarios (id_rol, id_distrito, nombres, apellidos, telefono, direccion, nombre_usuario, password_hash, fecha_registro)
+            VALUES ((SELECT id_rol FROM roles_usuario WHERE nombre_rol = 'ciudadano'),
+                    (SELECT id_distrito FROM distritos WHERE ubigeo = '120101'),
+                    'Luis', 'Rojas', '964000222', 'Jr. Lima 456', 'cuenta.antigua', 'hash-de-prueba', CURRENT_TIMESTAMP - INTERVAL '60 days')
+            """);
+
+        var metrics = await (await client.GetAsync("/api/metrics/heart?dias=7", TestContext.Current.CancellationToken)).JsonAsync();
+
+        // Happiness: NPS = %P − %D = 33,3 − 33,3 = 0; CSAT = 2 de 3 satisfechas.
+        var happiness = metrics.GetProperty("happiness");
+        Assert.Equal(3, happiness.GetProperty("encuestas").GetInt64());
+        Assert.Equal(1, happiness.GetProperty("promotores").GetInt64());
+        Assert.Equal(1, happiness.GetProperty("detractores").GetInt64());
+        Assert.Equal(0m, happiness.GetProperty("nps").GetDecimal());
+        Assert.Equal(66.7m, happiness.GetProperty("csat").GetDecimal());
+        // Engagement: DAU = MAU = 1 (la cuenta registrada hoy); FU = 1 reporte / 1 usuario activo.
+        var engagement = metrics.GetProperty("engagement");
+        Assert.Equal(1, engagement.GetProperty("dau").GetInt64());
+        Assert.Equal(1, engagement.GetProperty("mau").GetInt64());
+        Assert.Equal(100m, engagement.GetProperty("stickiness").GetDecimal());
+        Assert.Equal(1m, engagement.GetProperty("frecuencia_uso").GetDecimal());
+        // Adoption: TAD = 1 nueva / 1 activa; TC = 1 registro / 2 visitas.
+        var adoption = metrics.GetProperty("adoption");
+        Assert.Equal(100m, adoption.GetProperty("tasa_adopcion").GetDecimal());
+        Assert.Equal(2, adoption.GetProperty("visitantes").GetInt64());
+        Assert.Equal(50m, adoption.GetProperty("tasa_conversion").GetDecimal());
+        // Retention: UI = 1 (cuenta antigua), UF = 1, UN = 1 → CRR = 0 %, Churn = 100 %.
+        var retention = metrics.GetProperty("retention");
+        Assert.Equal(1, retention.GetProperty("usuarios_iniciales").GetInt64());
+        Assert.Equal(1, retention.GetProperty("usuarios_perdidos").GetInt64());
+        Assert.Equal(0m, retention.GetProperty("crr").GetDecimal());
+        Assert.Equal(100m, retention.GetProperty("churn").GetDecimal());
+        // Task success: 2 intentos, 1 éxito y 1 error.
+        var task = metrics.GetProperty("task_success");
+        Assert.Equal(2, task.GetProperty("intentos").GetInt64());
+        Assert.Equal(1, task.GetProperty("errores").GetInt64());
+        Assert.Equal(50m, task.GetProperty("tsr").GetDecimal());
+        Assert.Equal(50m, task.GetProperty("tasa_error").GetDecimal());
+
+        // La encuesta y los eventos no guardan relación con la cuenta ni con el reporte.
+        var heartColumns = (await db.RowsAsync("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name IN ('encuestas_satisfaccion', 'eventos_uso')
+            """)).Select(r => (string)r[0]!);
+        Assert.DoesNotContain(heartColumns, c => c.Contains("usuario", StringComparison.Ordinal) || c.Contains("reporte", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RegisterFunction_ReturnsEachStatus()
+    {
+        await using var db = await PostgresSchemaScope.CreateOrSkipAsync();
+        using (var factory = db.CreateFactory())
+        {
+            factory.CreateBrowserClient().Dispose();
+        }
+
+        static string Call(int provincia, string usuario) => $"""
+            SELECT estado FROM fn_registrar_usuario(1, {provincia}, (SELECT id_distrito FROM distritos WHERE ubigeo = '120101'),
+                'Ana', 'Quispe', '964123456', 'Jr. Ica 123', '{usuario}', 'hash-de-prueba', 'ciudadano')
+            """;
+        Assert.Equal("district_unavailable", await db.ScalarAsync<string>(Call(2, "ana.fn")));
+        Assert.Equal("created", await db.ScalarAsync<string>(Call(1, "ana.fn")));
+        Assert.Equal("username_taken", await db.ScalarAsync<string>(Call(1, "ANA.FN")));
+        await db.ExecuteAsync("UPDATE roles_usuario SET activo = FALSE");
+        Assert.Equal("role_unavailable", await db.ScalarAsync<string>(Call(1, "otra.fn")));
+        Assert.Equal(1L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM usuarios"));
     }
 
     [Fact]
@@ -162,9 +318,14 @@ public sealed class PostgresIntegrationTests
             """)).Select(r => (string)r[0]!);
         Assert.DoesNotContain(reportColumns, c => c.Contains("usuario", StringComparison.Ordinal));
 
+        Assert.Equal(0L, await db.ScalarAsync<long>($"SELECT COUNT(*) FROM puntos_criticos WHERE id_punto = '{receipt.GetProperty("id").GetString()}'"));
+        var place = (await db.RowsAsync("SELECT proveedor_lugar, id_lugar, direccion FROM lugares")).Single();
+        Assert.Equal("osm", place[0]);
+        Assert.Equal("W813046785", place[1]);
+        Assert.Equal(receipt.GetProperty("location").GetString(), place[2]);
         var storedHotspot = (await db.RowsAsync($"""
             SELECT p.nombre, p.nivel_db, p.ilustrativo, p.latitud, p.longitud, p.sector
-            FROM puntos_criticos p
+            FROM fn_listar_puntos_criticos() p
             WHERE p.id_punto = '{receipt.GetProperty("id").GetString()}'
             """)).Single();
         Assert.Equal(receipt.GetProperty("location").GetString(), storedHotspot[0]);
