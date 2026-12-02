@@ -1,6 +1,6 @@
 # Base de datos de DecibelCity
 
-La aplicación utiliza **PostgreSQL**, esquema versión 5: once tablas del dominio (las diez de catálogos, reportes y puntos, más `usuarios`) y una tabla técnica de versión. El backend y las pruebas ya no utilizan SQLite. La versión 5 incluye cuentas; el envío de reportes requiere una sesión verificada por la API, sin guardar una relación entre reporte y usuario.
+La aplicación utiliza **PostgreSQL**, esquema versión 6: catorce tablas del dominio (las diez de catálogos, reportes y puntos, `usuarios`, las tablas HEART `encuestas_satisfaccion` y `eventos_uso`, y `lugares`), funciones `fn_*` que usa el backend y una tabla técnica de versión. El backend y las pruebas ya no utilizan SQLite. La versión 5 incluye cuentas; el envío de reportes requiere una sesión verificada por la API, sin guardar una relación entre reporte y usuario.
 
 > **Actualización 2026-11-20**: el backend Python (FastAPI/uv) se retiró y `backend/` contiene ahora la API ASP.NET Core 10 con el mismo contrato HTTP. Las órdenes `uv ...`, `scripts/postgres_local.py` y `pytest` de este documento son históricas; su código queda en el respaldo local `Database/local/backups/backend-python-2026-11-20.zip`. Equivalentes vigentes: `dotnet run --project backend\DecibelCity.Api.csproj`, `dotnet test` en `backend.Tests/` y `docker compose up --build`.
 
@@ -8,7 +8,7 @@ La aplicación utiliza **PostgreSQL**, esquema versión 5: once tablas del domin
 - [Diagrama DBML del mismo modelo](esquema-actual.dbml).
 - [Conectar una instalación propia de PostgreSQL y consultar desde pgAdmin](configurar-postgresql-instalado.md).
 - [Ejemplos de consultas SQL](consultas-postgresql.sql).
-- [Inicialización transaccional](../backend/Repositories/PostgresDatabaseInitializer.cs), migraciones [v3 → v4](../backend/Repositories/Sql/upgrade_v4.sql) y [v4 → v5](../backend/Repositories/Sql/upgrade_v5.sql). La importación de datos v2 (`data_import.py`) solo existe en el respaldo del backend Python.
+- [Inicialización transaccional](../backend/Repositories/PostgresDatabaseInitializer.cs), migraciones [v3 → v4](../backend/Repositories/Sql/upgrade_v4.sql) , [v4 → v5](../backend/Repositories/Sql/upgrade_v5.sql) y [v5 → v6](../backend/Repositories/Sql/upgrade_v6.sql). La importación de datos v2 (`data_import.py`) solo existe en el respaldo del backend Python.
 - [Esquema original de Antigravity](referencias/esquema-antigravity.dbml), intacto.
 - [DDL históricos v1 y v2](referencias/sqlite-v2/), conservados únicamente como documentación.
 
@@ -22,7 +22,7 @@ La aplicación utiliza **PostgreSQL**, esquema versión 5: once tablas del domin
 | Fecha del reporte | `TIMESTAMPTZ`; se conserva el instante y se consulta en UTC. |
 | Niveles y posiciones de diseño | `DOUBLE PRECISION`; no se redondea a dos decimales el nivel admitido por la API. |
 | UBIGEO y códigos | `TEXT`, unicidad y restricciones `CHECK`; conserva ceros iniciales. |
-| Versión | Una fila en `decibelcity_schema`, versión 5. Las bases v3 y v4 se actualizan al iniciar el backend. |
+| Versión | Una fila en `decibelcity_schema`, versión 6. Las bases v3, v4 y v5 se actualizan al iniciar el backend. |
 | Contraseñas | `password_hash TEXT` con un hash Argon2id de `argon2-cffi`; la contraseña nunca se guarda. |
 | Consultas | Psycopg 3, parámetros `%s` y nombres de esquema escapados con `Identifier`. |
 
@@ -167,7 +167,7 @@ La carpeta `Database/local/` y `backend/.env` están excluidos de Git. `Database
 
 ## Inicialización y transferencia de datos
 
-La versión 5 es la actual. El inicio adquiere un bloqueo transaccional por base/esquema, valida la versión y crea las tablas si el esquema está vacío. Una base v3 o v4 se actualiza en la misma transacción (`upgrade_v4.sql`, `upgrade_v5.sql`); la migración a v5 solo crea `usuarios` y sus índices, sin modificar filas existentes. Una base que declara v5 sin la tabla `usuarios` se rechaza. Catálogos y puntos usan `ON CONFLICT DO NOTHING`: los reinicios no duplican filas, sobrescriben textos ni reactivan catálogos. Una estructura desconocida o versión futura cancela el inicio antes de cargar datos. El DDL y la carga inicial se confirman juntos; cualquier fallo revierte la transacción.
+La versión 6 es la actual: añade `lugares` (dirección, coordenadas y distrito de cada lugar verificado, referenciado por los reportes; las copias de reportes en `puntos_criticos` se migran a esa tabla y se eliminan), `encuestas_satisfaccion`, `eventos_uso`, las columnas `usuarios.ultimo_acceso` y `usuarios.total_accesos` y las funciones `fn_*` (listados, registro de reporte y de usuario, accesos, eventos, encuestas y `fn_metricas_heart`). Una base vacía se crea en v5 y se actualiza a v6 con el mismo script. Desde v5: El inicio adquiere un bloqueo transaccional por base/esquema, valida la versión y crea las tablas si el esquema está vacío. Una base v3 o v4 se actualiza en la misma transacción (`upgrade_v4.sql`, `upgrade_v5.sql`); la migración a v5 solo crea `usuarios` y sus índices, sin modificar filas existentes. Una base que declara v5 sin la tabla `usuarios` se rechaza. Catálogos y puntos usan `ON CONFLICT DO NOTHING`: los reinicios no duplican filas, sobrescriben textos ni reactivan catálogos. Una estructura desconocida o versión futura cancela el inicio antes de cargar datos. El DDL y la carga inicial se confirman juntos; cualquier fallo revierte la transacción.
 
 La transferencia local realizada conserva los dos reportes históricos y los tres puntos ilustrativos de la versión 2. Se exportaron en modo lectura a `Database/local/export-v2.json` y se importaron en una base PostgreSQL vacía. Se conservan todos los campos, claves, marcas históricas, niveles opcionales y textos. Las fechas se convierten a `TIMESTAMPTZ` manteniendo el mismo instante. Los archivos antiguos y sus respaldos no se modifican ni se utilizan en ejecución.
 

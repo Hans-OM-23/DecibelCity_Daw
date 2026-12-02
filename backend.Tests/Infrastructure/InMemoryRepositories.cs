@@ -228,6 +228,76 @@ public sealed class InMemoryNoiseRepository : INoiseRepository
     }
 }
 
+/// <summary>Métricas HEART en memoria.</summary>
+public sealed class InMemoryHeartRepository : IHeartRepository
+{
+    /// <summary>Eventos registrados.</summary>
+    public ConcurrentQueue<string> Events { get; } = new();
+
+    /// <summary>Accesos registrados por cuenta.</summary>
+    public ConcurrentQueue<int> Accesses { get; } = new();
+
+    /// <summary>Encuestas guardadas.</summary>
+    public ConcurrentQueue<SatisfactionSurvey> Surveys { get; } = new();
+
+    /// <summary>Hace fallar el registro de eventos y accesos (la respuesta principal no debe cambiar).</summary>
+    public bool FailTracking { get; set; }
+
+    /// <inheritdoc />
+    public Task RecordEventAsync(string tipo, CancellationToken cancellationToken = default)
+    {
+        if (FailTracking)
+        {
+            throw new InvalidOperationException("Fallo simulado de telemetría.");
+        }
+
+        Events.Enqueue(tipo);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task RecordAccessAsync(int idUsuario, CancellationToken cancellationToken = default)
+    {
+        if (FailTracking)
+        {
+            throw new InvalidOperationException("Fallo simulado de telemetría.");
+        }
+
+        Accesses.Enqueue(idUsuario);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task SaveSurveyAsync(SatisfactionSurvey survey, CancellationToken cancellationToken = default)
+    {
+        Surveys.Enqueue(survey);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<HeartMetrics> GetMetricsAsync(int dias, CancellationToken cancellationToken = default)
+    {
+        var surveys = Surveys.ToArray();
+        var events = Events.ToArray();
+        long Count(string type) => events.LongCount(e => e == type);
+        decimal? Pct(long part, long total) => total == 0 ? null : Math.Round(100m * part / total, 1);
+        long tr = surveys.Length;
+        long promoters = surveys.LongCount(x => x.Recomendacion >= 9);
+        long detractors = surveys.LongCount(x => x.Recomendacion <= 6);
+        long satisfied = surveys.LongCount(x => x.Puntuacion >= 4);
+        var attempts = Count(UsageEvents.ReportAttempted);
+        var sent = Count(UsageEvents.ReportSent);
+        var failed = Count(UsageEvents.ReportFailed);
+        return Task.FromResult(new HeartMetrics(
+            dias,
+            new HappinessMetrics(tr, promoters, detractors, tr == 0 ? null : Math.Round(100m * promoters / tr - 100m * detractors / tr, 1), satisfied, Pct(satisfied, tr)),
+            new EngagementMetrics(0, 0, null, sent, 0, null),
+            new AdoptionMetrics(0, null, Count(UsageEvents.Visit), null),
+            new RetentionMetrics(0, 0, 0, 0, null, null),
+            new TaskSuccessMetrics(attempts, sent, failed, Pct(sent, attempts), Pct(failed, attempts))));
+    }
+}
+
 /// <summary>Inicializador vacío para pruebas sin base de datos.</summary>
 public sealed class NoopDatabaseInitializer : IDatabaseInitializer
 {

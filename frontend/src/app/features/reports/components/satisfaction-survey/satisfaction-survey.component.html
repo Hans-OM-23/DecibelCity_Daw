@@ -1,0 +1,82 @@
+<section class="survey" aria-labelledby="survey-title">
+  @switch (state()) {
+    @case ('sent') {
+      <p class="survey-done" role="status" aria-live="polite">¡Gracias por tu opinión! Nos ayuda a mejorar DecibelCity.</p>
+    }
+    @case ('skipped') {
+      <p class="survey-done" role="status" aria-live="polite">Encuesta omitida.</p>
+    }
+    @default {
+      <h3 id="survey-title">¿Cómo fue tu experiencia?</h3>
+      <p class="survey-note">Encuesta opcional y anónima: no se vincula a tu reporte ni a tu cuenta.</p>
+      <form (submit)="submit($event)" novalidate [attr.aria-busy]="state() === 'sending'">
+        <fieldset class="scale" [disabled]="state() === 'sending'">
+          <legend>¿Qué tan probable es que recomiendes DecibelCity a un familiar o vecino? <span aria-hidden="true">*</span></legend>
+          <div class="scale-options nps">
+            @for (value of npsScale; track value) {
+              <label class="scale-option" [class.selected]="recomendacion() === value">
+                <input type="radio" name="recomendacion" [value]="value" [checked]="recomendacion() === value" (change)="recomendacion.set(value)" required>
+                <span>{{ value }}</span>
+              </label>
+            }
+          </div>
+          <p class="scale-hint nps-hint"><span>0 · Nada probable</span><span>10 · Muy probable</span></p>
+        </fieldset>
+
+        <fieldset class="scale" [disabled]="state() === 'sending'">
+          <legend>Satisfacción general <span aria-hidden="true">*</span></legend>
+          <div class="scale-options">
+            @for (value of scale; track value) {
+              <label class="scale-option" [class.selected]="puntuacion() === value">
+                <input type="radio" name="puntuacion" [value]="value" [checked]="puntuacion() === value" (change)="puntuacion.set(value)" required>
+                <span>{{ value }}</span>
+              </label>
+            }
+          </div>
+          <p class="scale-hint"><span>1 · Nada satisfecho</span><span>5 · Muy satisfecho</span></p>
+        </fieldset>
+
+        <fieldset class="scale" [disabled]="state() === 'sending'">
+          <legend>¿Qué tan fácil fue enviar el reporte? <span aria-hidden="true">*</span></legend>
+          <div class="scale-options">
+            @for (value of scale; track value) {
+              <label class="scale-option" [class.selected]="facilidad() === value">
+                <input type="radio" name="facilidad" [value]="value" [checked]="facilidad() === value" (change)="facilidad.set(value)" required>
+                <span>{{ value }}</span>
+              </label>
+            }
+          </div>
+          <p class="scale-hint"><span>1 · Muy difícil</span><span>5 · Muy fácil</span></p>
+        </fieldset>
+
+        <fieldset class="scale" [disabled]="state() === 'sending'">
+          <legend>¿Volverías a usar DecibelCity?</legend>
+          <div class="scale-options binary">
+            <label class="scale-option" [class.selected]="volveria() === true">
+              <input type="radio" name="volveria" [checked]="volveria() === true" (change)="volveria.set(true)"><span>Sí</span>
+            </label>
+            <label class="scale-option" [class.selected]="volveria() === false">
+              <input type="radio" name="volveria" [checked]="volveria() === false" (change)="volveria.set(false)"><span>No</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="comment">
+          <label for="survey-comment">Comentario (opcional)</label>
+          <textarea id="survey-comment" rows="3" [maxLength]="maxComment" [value]="comentario()" [disabled]="state() === 'sending'"
+            (input)="setComment($any($event.target).value)" aria-describedby="survey-comment-count"></textarea>
+          <span id="survey-comment-count" class="count">{{ remaining() }} caracteres disponibles</span>
+        </div>
+
+        @if (error()) { <p class="survey-error" role="alert">{{ error() }}</p> }
+
+        <div class="survey-actions">
+          <button class="button button-primary" type="submit" [disabled]="!canSubmit()">
+            {{ state() === 'sending' ? 'Enviando…' : 'Enviar opinión' }}
+          </button>
+          <button class="button button-secondary" type="button" (click)="skip()" [disabled]="state() === 'sending'">Omitir</button>
+        </div>
+      </form>
+    }
+  }
+</section>

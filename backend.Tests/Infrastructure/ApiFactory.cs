@@ -38,6 +38,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     /// <summary>Reportes en memoria.</summary>
     public InMemoryNoiseRepository Noise { get; } = new();
 
+    /// <summary>Métricas HEART en memoria.</summary>
+    public InMemoryHeartRepository Heart { get; } = new();
+
     /// <summary>Nominatim simulado.</summary>
     public StubHttpHandler Nominatim { get; } = TestData.NominatimStub();
 
@@ -88,6 +91,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             {
                 services.AddSingleton<IUserRepository>(Users);
                 services.AddSingleton<INoiseRepository>(Noise);
+                services.AddSingleton<IHeartRepository>(Heart);
                 services.AddSingleton<IDatabaseInitializer, NoopDatabaseInitializer>();
             }
 

@@ -40,6 +40,7 @@ public static class ServiceRegistration
         services.AddSingleton<IDatabaseInitializer, PostgresDatabaseInitializer>();
         services.AddSingleton<INoiseRepository, PostgresNoiseRepository>();
         services.AddSingleton<IUserRepository, PostgresUserRepository>();
+        services.AddSingleton<IHeartRepository, PostgresHeartRepository>();
         services.AddHostedService<DatabaseInitializerHostedService>();
 
         // Seguridad: sesiones de un solo proceso y Argon2id compatible con argon2-cffi.
@@ -52,6 +53,7 @@ public static class ServiceRegistration
         // Servicios de dominio.
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<INoiseService, NoiseService>();
+        services.AddScoped<IHeartService, HeartService>();
 
         // OpenStreetMap: el throttle es único y compartido por /lookup y /reverse.
         services.AddSingleton(sp => new NominatimThrottle(

@@ -265,6 +265,49 @@ public sealed class JsonObjectValidator
         return element.GetString();
     }
 
+    /// <summary>Entero estricto obligatorio dentro de un rango inclusivo.</summary>
+    /// <param name="name">Nombre del campo.</param>
+    /// <param name="min">Mínimo inclusive.</param>
+    /// <param name="max">Máximo inclusive.</param>
+    /// <returns>Valor válido o <c>null</c>.</returns>
+    public int? StrictIntInRange(string name, int min, int max)
+    {
+        if (!TryGet(name, required: true, out var element))
+        {
+            return null;
+        }
+
+        if (element.ValueKind != JsonValueKind.Number || !element.TryGetInt64(out var value))
+        {
+            return Fail<int?>(name, "int_type");
+        }
+
+        if (value < min)
+        {
+            return Fail<int?>(name, "greater_than_equal");
+        }
+
+        return value > max ? Fail<int?>(name, "less_than_equal") : (int)value;
+    }
+
+    /// <summary>Booleano opcional estricto (no acepta texto ni números).</summary>
+    /// <param name="name">Nombre del campo.</param>
+    /// <returns>Valor o <c>null</c> (ausente o <c>null</c>).</returns>
+    public bool? OptionalBool(string name)
+    {
+        if (!TryGet(name, required: false, out var element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        return element.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => Fail<bool?>(name, "bool_type"),
+        };
+    }
+
     /// <summary>Registra un error de valor en un campo ya leído.</summary>
     /// <param name="name">Nombre del campo.</param>
     public void ValueError(string name) => _errors.Add(Item(name, "value_error"));

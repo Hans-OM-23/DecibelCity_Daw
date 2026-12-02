@@ -12,16 +12,6 @@ namespace DecibelCity.Api.Repositories;
 /// <param name="dataSource">Origen de conexiones.</param>
 public sealed class PostgresUserRepository(NpgsqlDataSource dataSource) : IUserRepository
 {
-    // Un distrito está disponible solo si él, su provincia y su departamento están activos.
-    // FOR SHARE impide que otra transacción lo desactive o borre mientras se registra.
-    private const string AvailableDistrict = """
-        SELECT d.id_distrito FROM distritos d
-        JOIN provincias p USING (id_provincia) JOIN departamentos a USING (id_departamento)
-        WHERE d.id_distrito = @distrito AND p.id_provincia = @provincia AND a.id_departamento = @departamento
-          AND d.activo AND p.activo AND a.activo
-        FOR SHARE OF d, p, a
-        """;
-
     private const string ProfileSelect = """
         SELECT u.id_usuario, u.nombre_usuario, u.nombres, u.apellidos, u.telefono, u.direccion,
                d.id_distrito, d.nombre_distrito, p.id_provincia, p.nombre_provincia,
@@ -35,8 +25,6 @@ public sealed class PostgresUserRepository(NpgsqlDataSource dataSource) : IUserR
         WHERE u.id_usuario = @id
         """;
 
-    private const string UniqueViolation = "23505";
-
     /// <inheritdoc />
     public async Task<TerritoryCatalog> ListTerritoriesAsync(CancellationToken cancellationToken = default)
     {
@@ -45,22 +33,12 @@ public sealed class PostgresUserRepository(NpgsqlDataSource dataSource) : IUserR
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, cancellationToken)
             .ConfigureAwait(false);
 
-        var departamentos = await ReadAllAsync(connection, transaction, """
-            SELECT id_departamento, ubigeo, nombre_departamento FROM departamentos
-            WHERE activo ORDER BY nombre_departamento, id_departamento
-            """, r => new Departamento(r.GetInt32(0), r.GetString(1), r.GetString(2)), cancellationToken).ConfigureAwait(false);
+        // Funciones de PostgreSQL (v6): solo elementos activos con toda su jerarquía activa.
+        var departamentos = await ReadAllAsync(connection, transaction, "SELECT * FROM fn_listar_departamentos()", r => new Departamento(r.GetInt32(0), r.GetString(1), r.GetString(2)), cancellationToken).ConfigureAwait(false);
 
-        var provincias = await ReadAllAsync(connection, transaction, """
-            SELECT p.id_provincia, p.id_departamento, p.ubigeo, p.nombre_provincia
-            FROM provincias p JOIN departamentos a USING (id_departamento)
-            WHERE p.activo AND a.activo ORDER BY p.nombre_provincia, p.id_provincia
-            """, r => new Provincia(r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3)), cancellationToken).ConfigureAwait(false);
+        var provincias = await ReadAllAsync(connection, transaction, "SELECT * FROM fn_listar_provincias()", r => new Provincia(r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3)), cancellationToken).ConfigureAwait(false);
 
-        var distritos = await ReadAllAsync(connection, transaction, """
-            SELECT d.id_distrito, d.id_provincia, d.ubigeo, d.nombre_distrito
-            FROM distritos d JOIN provincias p USING (id_provincia) JOIN departamentos a USING (id_departamento)
-            WHERE d.activo AND p.activo AND a.activo ORDER BY d.nombre_distrito, d.id_distrito
-            """, r => new Distrito(r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3)), cancellationToken).ConfigureAwait(false);
+        var distritos = await ReadAllAsync(connection, transaction, "SELECT * FROM fn_listar_distritos()", r => new Distrito(r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3)), cancellationToken).ConfigureAwait(false);
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new TerritoryCatalog(departamentos, provincias, distritos);
@@ -76,55 +54,45 @@ public sealed class PostgresUserRepository(NpgsqlDataSource dataSource) : IUserR
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        await using (var district = new NpgsqlCommand(AvailableDistrict, connection, transaction))
+        // fn_registrar_usuario valida la jerarquía territorial activa (FOR SHARE), el rol base activo y la unicidad
+        // del nombre de usuario; el perfil se lee en la misma transacción.
+        string estado;
+        int? userId;
+        await using (var command = new NpgsqlCommand("""
+            SELECT estado, id_usuario_creado FROM fn_registrar_usuario(
+                @departamento, @provincia, @distrito, @nombres, @apellidos, @telefono, @direccion, @usuario, @hash, @rol)
+            """, connection, transaction))
         {
-            district.Parameters.AddWithValue("distrito", registration.IdDistrito);
-            district.Parameters.AddWithValue("provincia", registration.IdProvincia);
-            district.Parameters.AddWithValue("departamento", registration.IdDepartamento);
-            if (await district.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null)
-            {
-                return CreateUserResult.Failed(CreateUserStatus.DistrictUnavailable);
-            }
+            command.Parameters.AddWithValue("departamento", registration.IdDepartamento);
+            command.Parameters.AddWithValue("provincia", registration.IdProvincia);
+            command.Parameters.AddWithValue("distrito", registration.IdDistrito);
+            command.Parameters.AddWithValue("nombres", registration.Nombres);
+            command.Parameters.AddWithValue("apellidos", registration.Apellidos);
+            command.Parameters.AddWithValue("telefono", registration.Telefono);
+            command.Parameters.AddWithValue("direccion", registration.Direccion);
+            command.Parameters.AddWithValue("usuario", registration.NombreUsuario);
+            command.Parameters.AddWithValue("hash", passwordHash);
+            command.Parameters.AddWithValue("rol", JuninCatalog.DefaultRole);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            estado = reader.GetString(0);
+            userId = reader.IsDBNull(1) ? null : reader.GetInt32(1);
         }
 
-        int roleId;
-        await using (var role = new NpgsqlCommand(
-            "SELECT id_rol FROM roles_usuario WHERE nombre_rol = @rol AND activo FOR SHARE", connection, transaction))
+        var status = estado switch
         {
-            role.Parameters.AddWithValue("rol", JuninCatalog.DefaultRole);
-            if (await role.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not int id)
-            {
-                return CreateUserResult.Failed(CreateUserStatus.DefaultRoleUnavailable);
-            }
-
-            roleId = id;
+            "created" => CreateUserStatus.Created,
+            "district_unavailable" => CreateUserStatus.DistrictUnavailable,
+            "username_taken" => CreateUserStatus.UsernameTaken,
+            "role_unavailable" => CreateUserStatus.DefaultRoleUnavailable,
+            _ => throw new InvalidOperationException("Estado de registro no reconocido."),
+        };
+        if (status != CreateUserStatus.Created)
+        {
+            return CreateUserResult.Failed(status);
         }
 
-        int userId;
-        try
-        {
-            await using var insert = new NpgsqlCommand("""
-                INSERT INTO usuarios (id_rol, id_distrito, nombres, apellidos, telefono, direccion, nombre_usuario, password_hash)
-                VALUES (@rol, @distrito, @nombres, @apellidos, @telefono, @direccion, @usuario, @hash)
-                RETURNING id_usuario
-                """, connection, transaction);
-            insert.Parameters.AddWithValue("rol", roleId);
-            insert.Parameters.AddWithValue("distrito", registration.IdDistrito);
-            insert.Parameters.AddWithValue("nombres", registration.Nombres);
-            insert.Parameters.AddWithValue("apellidos", registration.Apellidos);
-            insert.Parameters.AddWithValue("telefono", registration.Telefono);
-            insert.Parameters.AddWithValue("direccion", registration.Direccion);
-            insert.Parameters.AddWithValue("usuario", registration.NombreUsuario);
-            insert.Parameters.AddWithValue("hash", passwordHash);
-            userId = (int)(await insert.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
-        }
-        catch (PostgresException exception) when (exception.SqlState == UniqueViolation)
-        {
-            // La transacción queda abortada; se revierte al desecharla.
-            return CreateUserResult.Failed(CreateUserStatus.UsernameTaken);
-        }
-
-        var profile = await ReadProfileAsync(connection, transaction, userId, cancellationToken).ConfigureAwait(false);
+        var profile = await ReadProfileAsync(connection, transaction, userId!.Value, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new CreateUserResult(CreateUserStatus.Created, profile!.Profile);
     }

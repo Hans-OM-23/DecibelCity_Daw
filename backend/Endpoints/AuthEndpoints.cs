@@ -93,6 +93,7 @@ public static class AuthEndpoints
         IAuthService service,
         ISessionStore sessions,
         ITurnstileVerifier turnstile,
+        IHeartService heart,
         CancellationToken cancellationToken)
     {
         var credentials = RequestValidators.Login(await JsonBody.ReadAsync(http.Request, cancellationToken).ConfigureAwait(false));
@@ -109,6 +110,8 @@ public static class AuthEndpoints
         var authenticated = await service.LoginAsync(credentials, cancellationToken).ConfigureAwait(false);
         var profile = await service.GetActiveProfileAsync(authenticated.IdUsuario, cancellationToken).ConfigureAwait(false);
         SessionCookies.Issue(http, sessions, profile.IdUsuario);
+        // Retention (HEART): solo se cuenta el acceso; un fallo no impide iniciar sesión.
+        await heart.TrackAccessAsync(profile.IdUsuario).ConfigureAwait(false);
         return TypedResults.Ok(profile);
     }
 }

@@ -11,7 +11,7 @@ Los niveles ilustrativos y las mediciones relativas del micrófono no son medici
 | Interfaz | Angular 22, Bootstrap 5.3 sin jQuery, Leaflet + OpenStreetMap | `frontend/` |
 | API | ASP.NET Core 10 (minimal APIs, Npgsql, Argon2id con `Isopoh.Cryptography.Argon2`) | `backend/` |
 | Pruebas de la API | xUnit v3 sobre Microsoft.Testing.Platform | `backend.Tests/` |
-| Base de datos | PostgreSQL 18, esquema versión 5; bases `decibelcitydaw` (aplicación) y `decibelcitydaw_test` (pruebas) | `Database/` |
+| Base de datos | PostgreSQL 18, esquema versión 6 (funciones del dominio y métricas HEART); bases `decibelcitydaw` (aplicación) y `decibelcitydaw_test` (pruebas) | `Database/` |
 | Contenedores | `backend/Dockerfile` y `docker-compose.yml` (PostgreSQL 18 + API) | raíz |
 
 El backend anterior (Python, FastAPI y uv) se retiró el 2026-11-20; `backend/` contiene ahora la API ASP.NET Core 10, que conserva su contrato HTTP. Queda un respaldo local en `Database/local/backups/` (excluido de Git).
@@ -22,6 +22,10 @@ El backend anterior (Python, FastAPI y uv) se retiró el 2026-11-20; `backend/` 
 2. **Cloudflare Turnstile**: solo en `POST /api/auth/login`, activo cuando hay clave pública y secreta.
 3. **Telegram Bot API**: aviso saliente al recibir un reporte, sin datos de la cuenta; si falla, el reporte se guarda igual.
 4. **Open-Meteo**: clima del mapa en `GET /api/weather`, sin clave y con caché de 15 minutos.
+
+## Métricas HEART
+
+Tras enviar un reporte, la interfaz ofrece una encuesta opcional y anónima (`POST /api/feedback`: recomendación 0–10, satisfacción 1–5, facilidad, si volvería y comentario). La interfaz registra una visita anónima por sesión (`POST /api/visits`) y el servidor cuenta los envíos intentados, guardados y rechazados, y los accesos de cada cuenta. `GET /api/metrics/heart?dias=30` devuelve las diez métricas de la guía del curso (NPS, CSAT, Stickiness, frecuencia de uso, tasa de adopción, tasa de conversión, CRR, Churn, TSR y tasa de error) calculadas por la función `fn_metricas_heart` de PostgreSQL.
 
 Búsqueda (Photon) y verificación (Nominatim) se hacen siempre desde la API; se mantiene visible la atribución «© colaboradores de OpenStreetMap».
 
@@ -47,7 +51,7 @@ docker compose ps        # postgres y api deben quedar "healthy"
 ```
 
 - `postgres` (`postgres:18-alpine`) crea `decibelcitydaw` con el rol del mismo nombre; vive solo en la red interna `datos` y no se publica en el anfitrión.
-- `api` se publica en `127.0.0.1:8000` (cambiable con `DECIBELCITY_API_PORT`), inicializa el esquema v5 al arrancar y sale a Internet por la red `salida`.
+- `api` se publica en `127.0.0.1:8000` (cambiable con `DECIBELCITY_API_PORT`), inicializa o actualiza el esquema a v6 al arrancar y sale a Internet por la red `salida`.
 - La contraseña viaja como `PGPASSWORD`, nunca dentro de la URL ni en archivos versionados.
 
 ## Despliegue detrás de Cloudflare

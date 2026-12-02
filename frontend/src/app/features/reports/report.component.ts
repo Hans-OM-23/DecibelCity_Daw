@@ -11,13 +11,14 @@ import { NoiseReport, NoiseReportCreate, NoiseSource } from '../../core/interfac
 import { SelectedPlace } from '../../core/interfaces/maps.interface';
 import { IconComponent } from '../../shared/components/icon/icon.component';
 import { LocationPickerComponent } from '../../shared/components/location-picker/location-picker.component';
+import { SatisfactionSurveyComponent } from './components/satisfaction-survey/satisfaction-survey.component';
 
 type ReportField = 'location' | 'source' | 'description' | 'decibels';
 
 @Component({
   selector: 'app-report',
   standalone: true,
-  imports: [DatePipe, RouterLink, IconComponent, LocationPickerComponent],
+  imports: [DatePipe, RouterLink, IconComponent, LocationPickerComponent, SatisfactionSurveyComponent],
   templateUrl: './report.component.html',
   styleUrls: ['./report-controls.css', './report.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

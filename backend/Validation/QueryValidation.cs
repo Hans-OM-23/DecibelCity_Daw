@@ -31,6 +31,34 @@ public static class QueryValidation
         return length > maxLength ? throw Error(name, "string_too_long") : value;
     }
 
+    /// <summary>Entero opcional en un rango inclusivo; si no se envía, devuelve el valor por defecto.</summary>
+    /// <param name="request">Petición.</param>
+    /// <param name="name">Parámetro.</param>
+    /// <param name="min">Mínimo inclusive.</param>
+    /// <param name="max">Máximo inclusive.</param>
+    /// <param name="defaultValue">Valor si el parámetro no se envía.</param>
+    /// <returns>Valor válido.</returns>
+    public static int OptionalInt(HttpRequest request, string name, int min, int max, int defaultValue)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.Query.TryGetValue(name, out var values) || values.Count == 0)
+        {
+            return defaultValue;
+        }
+
+        if (!int.TryParse(values[^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            throw Error(name, "int_parsing");
+        }
+
+        if (value < min)
+        {
+            throw Error(name, "greater_than_equal");
+        }
+
+        return value > max ? throw Error(name, "less_than_equal") : value;
+    }
+
     /// <summary>Lee un par de coordenadas (ambas obligatorias u opcionales a la vez), finitas.</summary>
     /// <param name="request">Petición.</param>
     /// <param name="required">Si deben venir obligatoriamente.</param>

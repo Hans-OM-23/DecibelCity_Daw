@@ -12,7 +12,7 @@ Copy-Item backend\.env.example backend\.env   # y completar DECIBELCITY_DATABASE
 ```
 
 Escucha en `http://127.0.0.1:8000`, compatible con `frontend/proxy.conf.json`. Al arrancar crea o
-verifica el esquema v5 (transacción con cerradura consultiva; actualiza v3/v4 en el sitio) y siembra
+verifica el esquema v6 (transacción con cerradura consultiva; actualiza v3/v4/v5 en el sitio; consultas y escrituras del dominio mediante funciones `fn_*`) y siembra
 los catálogos con `ON CONFLICT DO NOTHING`. OpenAPI: `GET /openapi/v1.json`. Ejemplos: `DecibelCity.http`.
 
 Las sesiones viven en memoria de **un único proceso**: reiniciar invalida las cookies y no deben
