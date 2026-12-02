@@ -112,8 +112,7 @@ public sealed class PhotonPlaceSearcher(HttpClient httpClient, DecibelCityOption
             return null;
         }
 
-        var key = Text(properties, "osm_key");
-        if (key == "boundary" || (key == "place" && Text(properties, "osm_value") is { } value && OsmRules.GenericPlaceValues.Contains(value)))
+        if (OsmRules.IsBroadArea(Text(properties, "osm_key"), Text(properties, "osm_value")))
         {
             return null;
         }

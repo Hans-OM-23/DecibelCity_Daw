@@ -218,6 +218,38 @@ public static class TestData
         return await response.JsonAsync();
     }
 
+    /// <summary>Respuesta real de Nominatim (recortada) para un parque: rango 24, inferior al de calles y plazas.</summary>
+    /// <returns>Lugar.</returns>
+    public static JsonObject OsmPark() => new()
+    {
+        ["osm_type"] = "relation",
+        ["osm_id"] = 13048840,
+        ["lat"] = "-12.0680594",
+        ["lon"] = "-75.2101439",
+        ["category"] = "leisure",
+        ["type"] = "park",
+        ["place_rank"] = 24,
+        ["name"] = "Parque Constitución",
+        ["display_name"] = "Parque Constitución, San Carlos, Huancayo, Junín, Perú",
+        ["address"] = new JsonObject
+        {
+            ["park"] = "Parque Constitución",
+            ["suburb"] = "San Carlos",
+            ["city"] = "Huancayo",
+            ["country"] = "Perú",
+            ["country_code"] = "pe",
+        },
+    };
+
+    /// <summary>Photon con un resultado por etiqueta de OpenStreetMap, todos en Huancayo.</summary>
+    /// <param name="tags">Pares clave y valor.</param>
+    /// <returns>Colección de resultados con identificadores W1, W2…</returns>
+    public static JsonObject PhotonFeatures(params (string Key, string Value)[] tags) => new()
+    {
+        ["features"] = new JsonArray([.. tags.Select((tag, index) =>
+            (JsonNode)Feature("W", index + 1, $"{tag.Key}={tag.Value}", -12.0664834, -75.2062612, tag.Key, tag.Value, "PE"))]),
+    };
+
     private static JsonObject Feature(string type, long id, string name, double lat, double lng, string key, string value, string country) => new()
     {
         ["type"] = "Feature",
