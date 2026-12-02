@@ -61,6 +61,9 @@ public static class OsmRules
     /// <summary>Rango 25 o más: plazas, calles, edificios y comercios. Excluye barrios, distritos y ciudades.</summary>
     public const int MinPlaceRank = 25;
 
+    /// <summary>Rango que Nominatim asigna a los parques, incluidas las plazas cartografiadas como parque.</summary>
+    public const int ParkPlaceRank = 24;
+
     /// <summary>Valores genéricos de <c>place=*</c> que no identifican un lugar específico.</summary>
     public static FrozenSet<string> GenericPlaceValues { get; } = new[]
     {
@@ -68,6 +71,29 @@ public static class OsmRules
         "county", "district", "state", "region", "province", "country", "continent", "island",
         "islet", "municipality", "borough", "locality",
     }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>Indica si las etiquetas corresponden a un parque o a una plaza cartografiada como área recreativa.</summary>
+    /// <param name="category">Clave OSM (<c>category</c> en Nominatim, <c>osm_key</c> en Photon).</param>
+    /// <param name="type">Valor OSM.</param>
+    /// <returns><see langword="true"/> si es un parque o un área recreativa.</returns>
+    public static bool IsPark(string? category, string? type) =>
+        (category, type) is ("leisure", "park") or ("landuse", "recreation_ground");
+
+    /// <summary>
+    /// Indica si el resultado es un área demasiado amplia para un reporte. Photon no informa el rango de Nominatim:
+    /// se omiten las etiquetas cuyo rango siempre es menor que el exigido, para no sugerir lugares que se rechazarían.
+    /// </summary>
+    /// <param name="category">Clave OSM.</param>
+    /// <param name="type">Valor OSM.</param>
+    /// <returns><see langword="true"/> si no debe sugerirse.</returns>
+    public static bool IsBroadArea(string? category, string? type) => category switch
+    {
+        "boundary" or "water" or "waterway" => true,
+        "landuse" => !IsPark(category, type),
+        "natural" => type is "wood" or "water",
+        "place" => type is not null && GenericPlaceValues.Contains(type),
+        _ => false,
+    };
 
     /// <summary>Recorta un texto a un máximo de caracteres Unicode sin partir pares sustitutos.</summary>
     /// <param name="value">Texto.</param>

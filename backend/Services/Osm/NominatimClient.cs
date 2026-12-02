@@ -20,12 +20,12 @@ namespace DecibelCity.Api.Services.Osm;
 public sealed class NominatimClient(HttpClient httpClient, DecibelCityOptions options, NominatimThrottle throttle)
     : IPlaceVerifier, IReverseGeocoder
 {
-    private const string InvalidPlace = "Selecciona una calle, plaza o establecimiento específico dentro de Huancayo.";
+    private const string InvalidPlace = "Selecciona una calle, plaza, parque o establecimiento específico dentro de Huancayo.";
     private const string OutsideCoverage = "El lugar debe estar dentro del área de cobertura de Huancayo, Perú.";
     private const string Unvalidated = "El servicio de mapas devolvió una respuesta que no se pudo validar.";
     private const string Unverifiable = "El servicio de mapas devolvió un lugar que no se pudo verificar.";
     private const string NoSpecificPlace =
-        "No se encontró una calle, plaza o establecimiento específico en tu ubicación. Busca el lugar por su nombre.";
+        "No se encontró una calle, plaza, parque o establecimiento específico en tu ubicación. Busca el lugar por su nombre.";
 
     private static readonly MapBounds Bounds = MapBounds.Huancayo;
 
@@ -172,9 +172,13 @@ public sealed class NominatimClient(HttpClient httpClient, DecibelCityOptions op
             throw new PlaceVerificationException(invalidMessage);
         }
 
+        // Los parques tienen un rango menor que las calles y plazas; se aceptan solo si tienen nombre propio.
         var category = StringProperty(data, "category");
+        var minimumRank = OsmRules.IsPark(category, StringProperty(data, "type")) && !string.IsNullOrWhiteSpace(StringProperty(data, "name"))
+            ? OsmRules.ParkPlaceRank
+            : OsmRules.MinPlaceRank;
         if (!data.TryGetProperty("place_rank", out var rankElement) || rankElement.ValueKind != JsonValueKind.Number
-            || !rankElement.TryGetInt32(out var rank) || rank < OsmRules.MinPlaceRank || category == "boundary")
+            || !rankElement.TryGetInt32(out var rank) || rank < minimumRank || category == "boundary")
         {
             throw new PlaceVerificationException(invalidMessage);
         }

@@ -153,6 +153,19 @@ public sealed class PlacesTests : IDisposable
         Assert.Equal(TestData.UserAgent, request.UserAgent);
     }
 
+    [Fact]
+    public async Task Search_OmitsPlacesThatVerificationAlwaysRejects()
+    {
+        _factory.Photon.RespondJson(TestData.PhotonFeatures(
+            ("leisure", "park"), ("landuse", "recreation_ground"), ("place", "square"), ("natural", "spring"),
+            ("landuse", "cemetery"), ("waterway", "stream"), ("water", "lake"), ("natural", "wood")));
+
+        var json = await (await _client.GetAsync("/api/places/search?q=parque", TestContext.Current.CancellationToken)).JsonAsync();
+
+        Assert.Equal(["leisure=park", "landuse=recreation_ground", "place=square", "natural=spring"],
+            json.EnumerateArray().Select(p => p.GetProperty("name").GetString()));
+    }
+
     [Theory]
     [InlineData("/api/places/search")]
     [InlineData("/api/places/search?q=ab")]
@@ -208,6 +221,54 @@ public sealed class PlacesTests : IDisposable
         var response = await _client.GetAsync("/api/places/reverse?" + query, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Empty(_factory.Nominatim.Requests);
+    }
+
+    [Theory]
+    [InlineData("leisure", "park")]
+    [InlineData("landuse", "recreation_ground")]
+    public async Task Report_NamedParkSuggestedBySearch_IsAccepted(string category, string type)
+    {
+        var park = TestData.OsmPark();
+        park["category"] = category;
+        park["type"] = type;
+        _factory.Nominatim.RespondJson(new JsonArray(park));
+        await _client.RegisterAsync();
+        var report = TestData.Report();
+        report["place_id"] = "R13048840";
+
+        var response = await _client.PostJsonAsync("/api/reports", report);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("Parque Constitución, San Carlos, Huancayo, Junín, Perú", (await response.JsonAsync()).GetProperty("location").GetString());
+    }
+
+    public static TheoryData<string> UnspecificParks() => new()
+    {
+        """{"name":""}""",
+        """{"name":null}""",
+        """{"place_rank":22}""",
+        """{"category":"landuse","type":"residential"}""",
+        """{"category":"place","type":"suburb"}""",
+        """{"address":{"country_code":"bo"}}""",
+    };
+
+    [Theory]
+    [MemberData(nameof(UnspecificParks))]
+    public async Task Report_UnnamedParkOrBroadArea_Is422(string overrides)
+    {
+        var park = TestData.OsmPark();
+        foreach (var (key, value) in JsonNode.Parse(overrides)!.AsObject())
+        {
+            park[key] = value?.DeepClone();
+        }
+
+        _factory.Nominatim.RespondJson(new JsonArray(park));
+        await _client.RegisterAsync();
+        var report = TestData.Report();
+        report["place_id"] = "R13048840";
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await _client.PostJsonAsync("/api/reports", report)).StatusCode);
+        Assert.Empty(_factory.Noise.Reports);
     }
 
     public static TheoryData<string> GenericPlaces() => new()
