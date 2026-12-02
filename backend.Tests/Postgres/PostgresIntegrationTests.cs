@@ -26,7 +26,7 @@ public sealed class PostgresIntegrationTests
             WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'
             """)).Select(r => (string)r[0]!).ToHashSet();
         Assert.Equal(new HashSet<string>(PostgresDatabaseInitializer.DomainTables) { "decibelcity_schema" }, tables);
-        Assert.Equal(6, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(PostgresDatabaseInitializer.SchemaVersion, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
         Assert.Equal(14, PostgresDatabaseInitializer.DomainTables.Count);
         var functions = (await db.RowsAsync("""
             SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -107,7 +107,7 @@ public sealed class PostgresIntegrationTests
             upgraded.CreateBrowserClient().Dispose();
         }
 
-        Assert.Equal(6, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(PostgresDatabaseInitializer.SchemaVersion, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
         Assert.Equal(0L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM usuarios"));
         Assert.Equal(0L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM eventos_uso"));
         Assert.Equal(3L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM puntos_criticos"));
@@ -150,7 +150,7 @@ public sealed class PostgresIntegrationTests
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/hotspots", TestContext.Current.CancellationToken)).StatusCode);
         }
 
-        Assert.Equal(6, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(PostgresDatabaseInitializer.SchemaVersion, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
         Assert.Equal(1L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM usuarios"));
         Assert.Equal(0, await db.ScalarAsync<int>("SELECT total_accesos FROM usuarios"));
         Assert.Equal(1L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM reportes_ciudadanos"));
@@ -234,6 +234,53 @@ public sealed class PostgresIntegrationTests
             WHERE table_schema = current_schema() AND table_name IN ('encuestas_satisfaccion', 'eventos_uso')
             """)).Select(r => (string)r[0]!);
         Assert.DoesNotContain(heartColumns, c => c.Contains("usuario", StringComparison.Ordinal) || c.Contains("reporte", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task HeartMetrics_NewAccountsWithoutAccess_AreNotCountedAsLostUsers()
+    {
+        await using var db = await PostgresSchemaScope.CreateOrSkipAsync();
+        using (var factory = db.CreateFactory())
+        {
+            factory.CreateBrowserClient().Dispose();
+        }
+
+        // Cuenta creada dentro del periodo sin ultimo_acceso, como las registradas antes de v6.
+        await db.ExecuteAsync("""
+            INSERT INTO usuarios (id_rol, id_distrito, nombres, apellidos, telefono, direccion, nombre_usuario, password_hash, fecha_registro)
+            VALUES ((SELECT id_rol FROM roles_usuario WHERE nombre_rol = 'ciudadano'),
+                    (SELECT id_distrito FROM distritos WHERE ubigeo = '120101'),
+                    'Ana', 'Soto', '964000333', 'Jr. Real 100', 'cuenta.sin.acceso', 'hash-de-prueba', CURRENT_TIMESTAMP - INTERVAL '2 days')
+            """);
+
+        var row = (await db.RowsAsync("SELECT usuarios_iniciales, cuentas_nuevas, usuarios_perdidos, crr, churn FROM fn_metricas_heart(30)")).Single();
+        Assert.Equal(0L, row[0]);
+        Assert.Equal(1L, row[1]);
+        Assert.Equal(0L, row[2]);
+        Assert.Null(row[3]);
+        Assert.Null(row[4]);
+    }
+
+    [Fact]
+    public async Task Initialize_UpgradesV6ToV7WithoutLosingData()
+    {
+        await using var db = await PostgresSchemaScope.CreateOrSkipAsync();
+        using (var factory = db.CreateFactory())
+        using (var client = factory.CreateBrowserClient())
+        {
+            await client.RegisterAsync();
+        }
+
+        await db.ExecuteAsync("UPDATE decibelcity_schema SET version = 6");
+
+        using (var upgraded = db.CreateFactory())
+        {
+            upgraded.CreateBrowserClient().Dispose();
+        }
+
+        Assert.Equal(7, await db.ScalarAsync<int>("SELECT version FROM decibelcity_schema"));
+        Assert.Equal(1L, await db.ScalarAsync<long>("SELECT COUNT(*) FROM usuarios"));
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT usuarios_perdidos FROM fn_metricas_heart(30)"));
     }
 
     [Fact]
