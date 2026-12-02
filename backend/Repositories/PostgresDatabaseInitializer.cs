@@ -8,7 +8,7 @@ namespace DecibelCity.Api.Repositories;
 
 /// <summary>
 /// Inicialización transaccional equivalente a <c>repositories/migrations.py</c> del backend Python retirado:
-/// crea el esquema v5 en un esquema vacío y lo lleva a v6 (métricas HEART y funciones), actualiza v3/v4/v5 en el sitio
+/// crea el esquema v5 en un esquema vacío y lo lleva a v7 (métricas HEART y funciones), actualiza v3/v4/v5/v6 en el sitio
 /// y siembra los catálogos
 /// con <c>ON CONFLICT DO NOTHING</c> (no sobrescribe IDs, nombres personalizados ni <c>activo</c>).
 /// </summary>
@@ -16,9 +16,9 @@ namespace DecibelCity.Api.Repositories;
 public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : IDatabaseInitializer
 {
     /// <summary>Versión del esquema que entiende este backend.</summary>
-    public const int SchemaVersion = 6;
+    public const int SchemaVersion = 7;
 
-    /// <summary>Las catorce tablas de dominio de la versión 6 (las once de v5, las dos de métricas HEART y lugares).</summary>
+    /// <summary>Las catorce tablas de dominio de las versiones 6 y 7 (las once de v5, las dos de métricas HEART y lugares).</summary>
     public static IReadOnlySet<string> DomainTables { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "departamentos", "provincias", "distritos", "zonificaciones", "categorias_fuente_ruido", "roles_usuario",
@@ -39,6 +39,7 @@ public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : I
         [3] = "upgrade_v4.sql",
         [4] = "upgrade_v5.sql",
         [5] = "upgrade_v6.sql",
+        [6] = "upgrade_v7.sql",
     };
 
     /// <inheritdoc />
@@ -68,7 +69,7 @@ public sealed class PostgresDatabaseInitializer(NpgsqlDataSource dataSource) : I
 
         if (tables.Count == 0)
         {
-            // Una base vacía se crea en v5 y se actualiza a v6 con el mismo script que una base existente.
+            // Una base vacía se crea en v5 y se actualiza a v7 con los mismos scripts que una base existente.
             await ExecuteAsync(connection, transaction, ReadSql("schema.sql"), ct).ConfigureAwait(false);
         }
         else if (!tables.SetEquals(v6Tables) && !tables.SetEquals(v5Tables) && !tables.SetEquals(v4Tables))

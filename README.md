@@ -11,7 +11,7 @@ Los niveles ilustrativos y las mediciones relativas del micrófono no son medici
 | Interfaz | Angular 22, Bootstrap 5.3 sin jQuery, Leaflet + OpenStreetMap | `frontend/` |
 | API | ASP.NET Core 10 (minimal APIs, Npgsql, Argon2id con `Isopoh.Cryptography.Argon2`) | `backend/` |
 | Pruebas de la API | xUnit v3 sobre Microsoft.Testing.Platform | `backend.Tests/` |
-| Base de datos | PostgreSQL 18, esquema versión 6 (funciones del dominio y métricas HEART); bases `decibelcitydaw` (aplicación) y `decibelcitydaw_test` (pruebas) | `Database/` |
+| Base de datos | PostgreSQL 18, esquema versión 7 (funciones del dominio y métricas HEART); bases `decibelcitydaw` (aplicación) y `decibelcitydaw_test` (pruebas) | `Database/` |
 | Contenedores | `backend/Dockerfile` y `docker-compose.yml` (PostgreSQL 18 + API) | raíz |
 
 El backend anterior (Python, FastAPI y uv) se retiró el 2026-11-20; `backend/` contiene ahora la API ASP.NET Core 10, que conserva su contrato HTTP. Queda un respaldo local en `Database/local/backups/` (excluido de Git).
